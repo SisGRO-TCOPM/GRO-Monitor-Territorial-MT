@@ -1,24 +1,28 @@
-/* GRO Monitor Territorial MT
-   Monitoramento dos 142 municípios de Mato Grosso.
-   Fonte cartográfica: INTERMAT - Limite Político Administrativo.
-   Agrupamento das geometrias pelo código IBGE (mn_cod).
-*/
+
+/* =========================================================
+   GRO MONITOR TERRITORIAL MT
+   142 municípios de Mato Grosso
+   Fonte: INTERMAT - Limite Político Administrativo
+   Agrupamento pelo código IBGE (mn_cod)
+   ========================================================= */
+
 "use strict";
 
 const DB_NAME = "GRO_Monitor_MT";
 const STORE = "dados";
-const BOUNDARIES_KEY = "limites_municipios_mt_v1";
+const BOUNDARIES_KEY = "limites_municipios_mt_v2";
 const SELECTED_KEY = "gro_municipio_selecionado";
+const DENISE_CODE = "5103452";
 
 const INTERMAT_URL =
   "https://intergeo.intermat.mt.gov.br/server/rest/services/INTERMAT_CARTOGRAFIA/Base_Cartografica_Completa/FeatureServer/13/query";
-
-const DENISE_CODE = "5103452";
 
 const $ = (id) => document.getElementById(id);
 
 let map = null;
 let boundaryLayer = null;
+let neighborLayer = null;
+let neighborLabels = [];
 let positionMarker = null;
 let accuracyCircle = null;
 let watchId = null;
@@ -33,25 +37,36 @@ let lastPosition = null;
 let alertLockUntil = 0;
 let suppressNextAlert = false;
 
-/* CONEXÃO */
+/* =========================================================
+   CONEXÃO
+   ========================================================= */
+
 function setConnection() {
-  $("connection").textContent = navigator.onLine ? "ONLINE" : "OFFLINE";
+  $("connection").textContent =
+    navigator.onLine ? "ONLINE" : "OFFLINE";
 }
 
 window.addEventListener("online", () => {
   setConnection();
-  if (!boundariesByCode.size) fetchOfficialBoundaries();
+
+  if (!boundariesByCode.size) {
+    fetchOfficialBoundaries();
+  }
 });
 
 window.addEventListener("offline", setConnection);
 
-/* BANCO DE DADOS OFFLINE */
+/* =========================================================
+   BANCO DE DADOS INDEXEDDB
+   ========================================================= */
+
 function openDB() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);
 
     request.onupgradeneeded = () => {
       const db = request.result;
+
       if (!db.objectStoreNames.contains(STORE)) {
         db.createObjectStore(STORE);
       }
@@ -67,6 +82,7 @@ async function saveBoundaries(data) {
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, "readwrite");
+
     tx.objectStore(STORE).put(data, BOUNDARIES_KEY);
 
     tx.oncomplete = () => {
@@ -101,13 +117,12 @@ async function readBoundaries() {
   });
 }
 
-/* NORMALIZAÇÃO DOS DADOS */
+/* =========================================================
+   ORGANIZAÇÃO DA BASE TERRITORIAL
+   ========================================================= */
+
 function normalizeCode(value) {
   return String(value || "").trim().replace(/\D/g, "");
-}
-
-function getFeatureProperties(feature) {
-  return feature.properties || feature.attributes || {};
 }
 
 function isAreaIsolada(name) {
@@ -117,39 +132,37 @@ function isAreaIsolada(name) {
     .startsWith("ÁREA ISOLADA");
 }
 
-/* AGRUPAR AS FEIÇÕES PELO CÓDIGO IBGE */
 function groupMunicipalities(geojson) {
   if (
     !geojson ||
     geojson.type !== "FeatureCollection" ||
     !Array.isArray(geojson.features)
   ) {
-    throw new Error("O INTERMAT não retornou uma coleção GeoJSON válida.");
+    throw new Error("GeoJSON do INTERMAT inválido.");
   }
 
   const groups = new Map();
 
   for (const feature of geojson.features) {
-    if (!feature.geometry || !feature.geometry.coordinates) continue;
-
-    const properties = getFeatureProperties(feature);
-    const code = normalizeCode(properties.mn_cod);
-    const name = String(properties.mn_no || "").trim();
-
-    if (!code || !name) continue;
-
-    const geometry = feature.geometry;
-    let polygons = [];
-
-    if (geometry.type === "Polygon") {
-      polygons = [geometry.coordinates];
-    } else if (geometry.type === "MultiPolygon") {
-      polygons = geometry.coordinates;
-    } else {
+    if (!feature.geometry || !feature.geometry.coordinates) {
       continue;
     }
 
-    if (!polygons.length) continue;
+    const props = feature.properties || feature.attributes || {};
+    const code = normalizeCode(props.mn_cod);
+    const name = String(props.mn_no || "").trim();
+
+    if (!code || !name) continue;
+
+    let polygons = [];
+
+    if (feature.geometry.type === "Polygon") {
+      polygons = [feature.geometry.coordinates];
+    } else if (feature.geometry.type === "MultiPolygon") {
+      polygons = feature.geometry.coordinates;
+    } else {
+      continue;
+    }
 
     if (!groups.has(code)) {
       groups.set(code, {
@@ -161,14 +174,14 @@ function groupMunicipalities(geojson) {
 
     const group = groups.get(code);
 
-    // O nome principal prevalece sobre "ÁREA ISOLADA DE...".
+    // O nome do município prevalece sobre o nome da área isolada.
     if (!isAreaIsolada(name)) {
       group.name = name;
     } else if (!group.name) {
       group.name = name.replace(/^ÁREA ISOLADA DE\s*/i, "");
     }
 
-    // Preserva todas as partes territoriais do mesmo município.
+    // Preserva todas as partes territoriais.
     for (const polygon of polygons) {
       if (Array.isArray(polygon) && polygon.length) {
         group.polygons.push(polygon);
@@ -179,7 +192,7 @@ function groupMunicipalities(geojson) {
   const municipalities = [];
 
   for (const group of groups.values()) {
-    if (!group.polygons.length) continue;
+    if (!group.polygons.length || !group.name) continue;
 
     const feature = {
       type: "Feature",
@@ -207,20 +220,23 @@ function groupMunicipalities(geojson) {
   );
 
   if (!municipalities.length) {
-    throw new Error("Nenhum limite municipal válido foi encontrado.");
+    throw new Error("Nenhum município válido encontrado.");
   }
 
   return municipalities;
 }
 
-/* CARREGAR LISTA NO SELETOR */
+/* =========================================================
+   SELETOR DE MUNICÍPIOS
+   ========================================================= */
+
 function populateMunicipalitySelect() {
   const select = $("municipalitySelect");
   const search = $("municipalitySearch");
 
   if (!select) return;
 
-  const previousValue =
+  const selectedCode =
     selectedMunicipality?.code ||
     localStorage.getItem(SELECTED_KEY) ||
     DENISE_CODE;
@@ -230,63 +246,285 @@ function populateMunicipalitySelect() {
     : "";
 
   const filtered = allMunicipalities.filter((municipality) =>
-    municipality.name.toLocaleUpperCase("pt-BR").includes(term)
+    municipality.name
+      .toLocaleUpperCase("pt-BR")
+      .includes(term)
   );
 
   select.innerHTML = "";
 
   for (const municipality of filtered) {
     const option = document.createElement("option");
+
     option.value = municipality.code;
     option.textContent = municipality.name;
+
     select.appendChild(option);
   }
 
-  const matching = filtered.find((item) => item.code === previousValue);
-
-  if (matching) {
-    select.value = matching.code;
+  if (filtered.some((item) => item.code === selectedCode)) {
+    select.value = selectedCode;
   } else if (filtered.length) {
     select.value = filtered[0].code;
-  }
-
-  if (!filtered.length) {
+  } else {
     const option = document.createElement("option");
+
     option.value = "";
     option.textContent = "Nenhum município encontrado";
+
     select.appendChild(option);
   }
 
   if ($("municipalityInfo")) {
     $("municipalityInfo").textContent =
       allMunicipalities.length +
-      " municípios carregados. " +
-      boundariesByCode.size +
-      " limites disponíveis neste aparelho.";
+      " municípios disponíveis neste aparelho.";
   }
 }
 
-/* MAPA */
+/* =========================================================
+   MAPA
+   ========================================================= */
+
 function initMap() {
   if (!window.L) {
     $("statusDetail").textContent =
-      "Biblioteca do mapa não carregada. Verifique sua conexão.";
+      "Biblioteca do mapa não carregada. Verifique a internet.";
     return;
   }
 
-  map = L.map("map", { zoomControl: true }).setView(
-    [-14.73, -57.05],
-    7
-  );
+  map = L.map("map", {
+    zoomControl: true
+  }).setView([-14.73, -57.05], 7);
 
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution:
-      '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  }).addTo(map);
+  L.tileLayer(
+    "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    {
+      maxZoom: 19,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }
+  ).addTo(map);
 }
 
-/* DESENHAR LIMITE MUNICIPAL */
+/* =========================================================
+   APOIO GEOGRÁFICO
+   ========================================================= */
+
+function getPolygons(feature) {
+  if (!feature || !feature.geometry) return [];
+
+  const geometry = feature.geometry;
+
+  if (geometry.type === "Polygon") {
+    return [geometry.coordinates];
+  }
+
+  if (geometry.type === "MultiPolygon") {
+    return geometry.coordinates;
+  }
+
+  return [];
+}
+
+function getOuterRings(feature) {
+  return getPolygons(feature)
+    .map((polygon) => polygon[0])
+    .filter((ring) => Array.isArray(ring) && ring.length);
+}
+
+function getFeatureBounds(feature) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const ring of getOuterRings(feature)) {
+    for (const point of ring) {
+      minX = Math.min(minX, point[0]);
+      minY = Math.min(minY, point[1]);
+      maxX = Math.max(maxX, point[0]);
+      maxY = Math.max(maxY, point[1]);
+    }
+  }
+
+  return { minX, minY, maxX, maxY };
+}
+
+function boundsOverlap(a, b) {
+  return !(
+    a.maxX < b.minX ||
+    b.maxX < a.minX ||
+    a.maxY < b.minY ||
+    b.maxY < a.minY
+  );
+}
+
+/* =========================================================
+   IDENTIFICAR MUNICÍPIOS VIZINHOS
+   Compartilhamento de vértices da base cartográfica.
+   ========================================================= */
+
+function vertexKey(point) {
+  return (
+    Number(point[0]).toFixed(5) +
+    "|" +
+    Number(point[1]).toFixed(5)
+  );
+}
+
+function buildVertexIndex() {
+  const index = new Map();
+
+  for (const municipality of allMunicipalities) {
+    const code = municipality.code;
+
+    for (const ring of getOuterRings(municipality.feature)) {
+      for (const point of ring) {
+        const key = vertexKey(point);
+
+        if (!index.has(key)) {
+          index.set(key, new Set());
+        }
+
+        index.get(key).add(code);
+      }
+    }
+  }
+
+  return index;
+}
+
+let vertexIndex = null;
+
+function findNeighborMunicipalities(selected) {
+  if (!selected || !allMunicipalities.length) return [];
+
+  if (!vertexIndex) {
+    vertexIndex = buildVertexIndex();
+  }
+
+  const selectedBounds = getFeatureBounds(selected.feature);
+  const selectedKeys = new Set();
+
+  for (const ring of getOuterRings(selected.feature)) {
+    for (const point of ring) {
+      selectedKeys.add(vertexKey(point));
+    }
+  }
+
+  const neighbors = [];
+
+  for (const municipality of allMunicipalities) {
+    if (municipality.code === selected.code) continue;
+
+    const candidateBounds = getFeatureBounds(municipality.feature);
+
+    // Primeiro filtro: caixas geográficas.
+    if (!boundsOverlap(selectedBounds, candidateBounds)) {
+      continue;
+    }
+
+    let sharedVertices = 0;
+
+    for (const ring of getOuterRings(municipality.feature)) {
+      for (const point of ring) {
+        if (selectedKeys.has(vertexKey(point))) {
+          sharedVertices++;
+
+          if (sharedVertices >= 2) break;
+        }
+      }
+
+      if (sharedVertices >= 2) break;
+    }
+
+    if (sharedVertices >= 2) {
+      neighbors.push(municipality);
+    }
+  }
+
+  return neighbors;
+}
+
+/* =========================================================
+   RÓTULOS DOS MUNICÍPIOS NO MAPA
+   ========================================================= */
+
+function getLabelPosition(feature) {
+  const rings = getOuterRings(feature);
+
+  if (!rings.length) return null;
+
+  // Usa o maior polígono para posicionar o nome.
+  let largestRing = rings[0];
+  let largestLength = 0;
+
+  for (const ring of rings) {
+    if (ring.length > largestLength) {
+      largestLength = ring.length;
+      largestRing = ring;
+    }
+  }
+
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+
+  for (const point of largestRing) {
+    sumX += point[0];
+    sumY += point[1];
+    count++;
+  }
+
+  if (!count) return null;
+
+  return [sumY / count, sumX / count];
+}
+
+function addMunicipalityLabel(municipality, className) {
+  const position = getLabelPosition(municipality.feature);
+
+  if (!position || !map) return;
+
+  const icon = L.divIcon({
+    className: "gro-map-label " + className,
+    html: `<span>${municipality.name}</span>`,
+    iconSize: null
+  });
+
+  const marker = L.marker(position, {
+    icon,
+    interactive: true,
+    keyboard: false
+  }).addTo(map);
+
+  marker.bindPopup(
+    "<strong>" + municipality.name + "-MT</strong><br>" +
+    "Código IBGE: " + municipality.code
+  );
+
+  neighborLabels.push(marker);
+}
+
+function clearNeighborLayers() {
+  if (neighborLayer && map) {
+    map.removeLayer(neighborLayer);
+  }
+
+  neighborLayer = null;
+
+  for (const marker of neighborLabels) {
+    if (map) map.removeLayer(marker);
+  }
+
+  neighborLabels = [];
+}
+
+/* =========================================================
+   DESENHAR MUNICÍPIO SELECIONADO E VIZINHOS
+   ========================================================= */
+
 function drawBoundary(data) {
   boundary = data;
 
@@ -295,28 +533,109 @@ function drawBoundary(data) {
       map.removeLayer(boundaryLayer);
     }
 
+    clearNeighborLayers();
+
+    const neighbors =
+      findNeighborMunicipalities(selectedMunicipality);
+
+    const neighborFeatures = neighbors.map((item) => item.feature);
+
+    if (neighborFeatures.length) {
+      neighborLayer = L.geoJSON(
+        {
+          type: "FeatureCollection",
+          features: neighborFeatures
+        },
+        {
+          style: {
+            color: "#1976d2",
+            weight: 2,
+            opacity: 1,
+            fillColor: "#64b5f6",
+            fillOpacity: 0.16
+          },
+          onEachFeature: (feature, layer) => {
+            const name = feature.properties.municipio;
+            const code = feature.properties.codigo_ibge;
+
+            layer.bindPopup(
+              "<strong>" + name + "-MT</strong><br>" +
+              "Município vizinho<br>" +
+              "Código IBGE: " + code
+            );
+          }
+        }
+      ).addTo(map);
+
+      for (const municipality of neighbors) {
+        addMunicipalityLabel(municipality, "neighbor-label");
+      }
+    }
+
     boundaryLayer = L.geoJSON(data, {
       style: {
         color: "#e3a400",
-        weight: 3,
+        weight: 4,
         opacity: 1,
         fillColor: "#f6ca52",
-        fillOpacity: 0.13
+        fillOpacity: 0.25
+      },
+      onEachFeature: (feature, layer) => {
+        layer.bindPopup(
+          "<strong>" +
+          selectedMunicipality.name +
+          "-MT</strong><br>Município selecionado"
+        );
       }
     }).addTo(map);
+
+    addMunicipalityLabel(
+      selectedMunicipality,
+      "selected-label"
+    );
 
     const bounds = boundaryLayer.getBounds();
 
     if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [15, 15] });
+      map.fitBounds(bounds, { padding: [25, 25] });
     }
+
+    updateMapLegend(neighbors.length);
   }
 
   $("boundaryState").textContent = "CARREGADO";
   $("downloadKmlBtn").disabled = false;
 }
 
-/* CARREGAR MUNICÍPIOS DO INTERMAT */
+/* =========================================================
+   LEGENDA DO MAPA
+   ========================================================= */
+
+function updateMapLegend(neighborCount) {
+  const legend = document.querySelector(".map-legend");
+
+  if (!legend) return;
+
+  legend.innerHTML = `
+    <span>
+      <i class="legend-boundary"></i>
+      Município selecionado
+    </span>
+    <span>
+      <i style="display:inline-block;width:17px;height:4px;background:#1976d2"></i>
+      Municípios vizinhos (${neighborCount})
+    </span>
+    <span>
+      <i class="legend-location"></i>
+      Sua localização
+    </span>
+  `;
+}
+
+/* =========================================================
+   CARREGAR BASE DO INTERMAT
+   ========================================================= */
+
 async function fetchOfficialBoundaries() {
   $("boundaryState").textContent = "CARREGANDO...";
   $("statusDetail").textContent =
@@ -338,20 +657,23 @@ async function fetchOfficialBoundaries() {
     );
 
     if (!response.ok) {
-      throw new Error("Erro HTTP " + response.status + " ao consultar o INTERMAT.");
+      throw new Error("Erro HTTP " + response.status);
     }
 
     const data = await response.json();
 
     if (data.error) {
       throw new Error(
-        data.error.message || "O serviço do INTERMAT retornou um erro."
+        data.error.message || "Erro retornado pelo INTERMAT."
       );
+    }
+
+    if (!Array.isArray(data.features)) {
+      throw new Error("O INTERMAT não retornou as feições.");
     }
 
     const municipalities = groupMunicipalities(data);
 
-    // A consulta esperada contém 149 feições agrupadas em 142 códigos.
     console.info(
       "INTERMAT:",
       data.features.length,
@@ -360,8 +682,15 @@ async function fetchOfficialBoundaries() {
       "municípios agrupados."
     );
 
+    if (municipalities.length < 140) {
+      throw new Error(
+        "A quantidade de municípios recebida parece incompleta: " +
+        municipalities.length
+      );
+    }
+
     const stored = {
-      version: 1,
+      version: 2,
       savedAt: new Date().toISOString(),
       municipalities
     };
@@ -372,47 +701,66 @@ async function fetchOfficialBoundaries() {
 
     $("statusDetail").textContent =
       municipalities.length +
-      " municípios carregados e armazenados neste aparelho.";
+      " municípios carregados e armazenados para uso offline.";
 
   } catch (error) {
     console.error("Erro ao consultar INTERMAT:", error);
 
     const cached = await readBoundaries().catch(() => null);
 
-    if (cached && Array.isArray(cached.municipalities)) {
+    if (
+      cached &&
+      Array.isArray(cached.municipalities) &&
+      cached.municipalities.length
+    ) {
       applyMunicipalityData(cached.municipalities);
 
       $("statusDetail").textContent =
-        "Sem conexão com o INTERMAT. Utilizando os limites municipais armazenados neste aparelho.";
+        "Sem acesso ao INTERMAT. Utilizando a base municipal armazenada neste aparelho.";
 
     } else {
       $("boundaryState").textContent = "FALHA NO LIMITE";
       $("downloadKmlBtn").disabled = true;
 
       $("statusDetail").textContent =
-        "Não foi possível obter os limites do INTERMAT e não há base offline salva. Verifique a conexão e tente novamente. Detalhe: " +
+        "Não foi possível obter os limites municipais. Verifique a conexão e tente novamente. " +
         error.message;
     }
   }
 }
 
-/* APLICAR BASE MUNICIPAL */
+/* =========================================================
+   APLICAR BASE MUNICIPAL
+   ========================================================= */
+
 function applyMunicipalityData(municipalities) {
   allMunicipalities = municipalities;
+
   boundariesByCode = new Map();
 
   for (const municipality of municipalities) {
-    boundariesByCode.set(municipality.code, municipality.feature);
+    boundariesByCode.set(
+      municipality.code,
+      municipality.feature
+    );
   }
+
+  // Reconstrói o índice de vizinhança com a nova base.
+  vertexIndex = null;
 
   populateMunicipalitySelect();
 
-  const savedCode = localStorage.getItem(SELECTED_KEY) || DENISE_CODE;
+  const savedCode =
+    localStorage.getItem(SELECTED_KEY) || DENISE_CODE;
 
-  let initial = municipalities.find((item) => item.code === savedCode);
+  let initial = municipalities.find(
+    (item) => item.code === savedCode
+  );
 
   if (!initial) {
-    initial = municipalities.find((item) => item.code === DENISE_CODE);
+    initial = municipalities.find(
+      (item) => item.code === DENISE_CODE
+    );
   }
 
   if (!initial) initial = municipalities[0];
@@ -423,10 +771,13 @@ function applyMunicipalityData(municipalities) {
 
   $("municipalityInfo").textContent =
     municipalities.length +
-    " municípios disponíveis. Limites armazenados para uso offline.";
+    " municípios disponíveis. Base armazenada para uso offline.";
 }
 
-/* SELECIONAR E CARREGAR MUNICÍPIO */
+/* =========================================================
+   SELECIONAR MUNICÍPIO
+   ========================================================= */
+
 function loadMunicipality(code, saveSelection = true) {
   const municipality = allMunicipalities.find(
     (item) => item.code === String(code)
@@ -434,7 +785,7 @@ function loadMunicipality(code, saveSelection = true) {
 
   if (!municipality) {
     $("statusDetail").textContent =
-      "Selecione um município válido na lista.";
+      "Selecione um município válido.";
     return;
   }
 
@@ -444,7 +795,6 @@ function loadMunicipality(code, saveSelection = true) {
     localStorage.setItem(SELECTED_KEY, municipality.code);
   }
 
-  // Evita disparar um alerta falso ao trocar de município.
   lastInside = null;
   suppressNextAlert = true;
 
@@ -452,7 +802,7 @@ function loadMunicipality(code, saveSelection = true) {
 
   $("municipalityInfo").textContent =
     municipality.name +
-    " - MT | Código IBGE: " +
+    "-MT | Código IBGE: " +
     municipality.code;
 
   $("territoryStatus").textContent = "AGUARDANDO GPS";
@@ -466,7 +816,10 @@ function loadMunicipality(code, saveSelection = true) {
   recheckLastPosition();
 }
 
-/* REPROCESSAR ÚLTIMA POSIÇÃO */
+/* =========================================================
+   REPROCESSAR ÚLTIMA POSIÇÃO
+   ========================================================= */
+
 function recheckLastPosition() {
   if (!lastPosition) return;
 
@@ -480,13 +833,21 @@ function recheckLastPosition() {
   });
 }
 
-/* VERIFICAÇÃO GEOGRÁFICA */
+/* =========================================================
+   VERIFICAÇÃO GEOGRÁFICA
+   ========================================================= */
+
 function pointInRing(point, ring) {
   const x = point[0];
   const y = point[1];
+
   let inside = false;
 
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+  for (
+    let i = 0, j = ring.length - 1;
+    i < ring.length;
+    j = i++
+  ) {
     const xi = ring[i][0];
     const yi = ring[i][1];
     const xj = ring[j][0];
@@ -524,8 +885,8 @@ function pointInPolygon(point, rings) {
 function isInsideMunicipality(lat, lng) {
   if (!boundary || !boundary.geometry) return null;
 
-  const geometry = boundary.geometry;
   const point = [lng, lat];
+  const geometry = boundary.geometry;
 
   if (geometry.type === "Polygon") {
     return pointInPolygon(point, geometry.coordinates);
@@ -540,21 +901,33 @@ function isInsideMunicipality(lat, lng) {
   return null;
 }
 
-/* ATUALIZAÇÃO DA SITUAÇÃO TERRITORIAL */
+/* =========================================================
+   SITUAÇÃO TERRITORIAL NA TELA
+   ========================================================= */
+
 function updateStatus(inside, accuracy) {
   const card = $("statusCard");
-  const name = selectedMunicipality?.name || "município selecionado";
+  const name =
+    selectedMunicipality?.name || "município selecionado";
 
   card.classList.toggle("inside", inside);
   card.classList.toggle("outside", !inside);
 
   $("territoryStatus").textContent = inside
-    ? "DENTRO"
+    ? "DENTRO DO MUNICÍPIO"
     : "FORA DO MUNICÍPIO";
 
   $("statusDetail").textContent = inside
-    ? "Sua posição está dentro dos limites territoriais de " + name + "-MT."
-    : "ATENÇÃO: sua posição foi identificada fora dos limites territoriais de " + name + "-MT.";
+    ? "Sua localização está DENTRO dos limites territoriais de " +
+      name +
+      "-MT. Precisão GPS: ±" +
+      Math.round(accuracy) +
+      " metros."
+    : "ATENÇÃO! Sua localização está FORA dos limites territoriais de " +
+      name +
+      "-MT. Precisão GPS: ±" +
+      Math.round(accuracy) +
+      " metros.";
 
   $("gpsBadge").textContent =
     "GPS ATIVO · ±" + Math.round(accuracy) + " m";
@@ -563,7 +936,10 @@ function updateStatus(inside, accuracy) {
     "pill " + (inside ? "good" : "bad");
 }
 
-/* ALERTA SONORO E VIBRAÇÃO */
+/* =========================================================
+   ALERTA SONORO E VIBRAÇÃO
+   ========================================================= */
+
 function triggerAlert() {
   const now = Date.now();
 
@@ -604,15 +980,31 @@ function triggerAlert() {
   }
 }
 
-/* RECEBER POSIÇÃO GPS */
+/* =========================================================
+   RECEBER POSIÇÃO GPS
+   ========================================================= */
+
 function onPosition(position) {
-  const { latitude, longitude, accuracy } = position.coords;
+  const {
+    latitude,
+    longitude,
+    accuracy
+  } = position.coords;
 
-  lastPosition = { latitude, longitude, accuracy };
+  lastPosition = {
+    latitude,
+    longitude,
+    accuracy
+  };
 
-  $("accuracy").textContent = "± " + Math.round(accuracy) + " m";
+  $("accuracy").textContent =
+    "± " + Math.round(accuracy) + " m";
+
   $("coords").textContent =
-    latitude.toFixed(6) + ", " + longitude.toFixed(6);
+    latitude.toFixed(6) +
+    ", " +
+    longitude.toFixed(6);
+
   $("lastUpdate").textContent =
     new Date(position.timestamp).toLocaleTimeString("pt-BR");
 
@@ -641,27 +1033,30 @@ function onPosition(position) {
     }
   }
 
-  $("gpsBadge").textContent =
-    "GPS ATIVO · ±" + Math.round(accuracy) + " m";
-  $("gpsBadge").className = "pill good";
-
   if (accuracy > 100) {
-    $("statusDetail").textContent =
-      "GPS ativo, mas com baixa precisão (±" +
-      Math.round(accuracy) +
-      " m). Aguardando leitura melhor.";
-
     $("gpsBadge").textContent = "GPS IMPRECISO";
     $("gpsBadge").className = "pill neutral";
+
+    $("territoryStatus").textContent =
+      "AGUARDANDO PRECISÃO DO GPS";
+
+    $("statusDetail").textContent =
+      "GPS ativo, mas com precisão de ±" +
+      Math.round(accuracy) +
+      " metros. Aguardando uma leitura melhor para confirmar se está dentro ou fora do município.";
+
     return;
   }
 
   const inside = isInsideMunicipality(latitude, longitude);
 
   if (inside === null) {
-    $("territoryStatus").textContent = "AGUARDANDO LIMITE MUNICIPAL";
+    $("territoryStatus").textContent =
+      "AGUARDANDO LIMITE MUNICIPAL";
+
     $("statusDetail").textContent =
       "GPS ativo. Aguardando o carregamento do limite municipal.";
+
     return;
   }
 
@@ -679,7 +1074,10 @@ function onPosition(position) {
   lastInside = inside;
 }
 
-/* ERROS DO GPS */
+/* =========================================================
+   ERROS GPS
+   ========================================================= */
+
 function onGpsError(error) {
   const messages = {
     1: "Permissão de localização negada. Autorize o GPS nas configurações do navegador.",
@@ -694,7 +1092,10 @@ function onGpsError(error) {
   $("gpsBadge").className = "pill neutral";
 }
 
-/* INICIAR MONITORAMENTO */
+/* =========================================================
+   INICIAR MONITORAMENTO
+   ========================================================= */
+
 function startMonitoring() {
   if (!boundary) {
     $("statusDetail").textContent =
@@ -724,22 +1125,29 @@ function startMonitoring() {
 
   $("startBtn").disabled = true;
   $("stopBtn").disabled = false;
+
   $("gpsBadge").textContent = "BUSCANDO GPS";
   $("gpsBadge").className = "pill neutral";
+
+  $("territoryStatus").textContent = "AGUARDANDO GPS";
 
   $("statusDetail").textContent =
     "Monitoramento iniciado para " +
     selectedMunicipality.name +
-    ". Aguardando posição GPS...";
+    "-MT. Aguardando posição GPS...";
 }
 
-/* PARAR MONITORAMENTO */
+/* =========================================================
+   ENCERRAR MONITORAMENTO
+   ========================================================= */
+
 function stopMonitoring() {
   if (watchId !== null) {
     navigator.geolocation.clearWatch(watchId);
   }
 
   watchId = null;
+
   $("startBtn").disabled = false;
   $("stopBtn").disabled = true;
 
@@ -750,18 +1158,29 @@ function stopMonitoring() {
     "Monitoramento encerrado pelo usuário.";
 }
 
-/* EXPORTAR LIMITE MUNICIPAL EM KML */
+/* =========================================================
+   EXPORTAR KML DO MUNICÍPIO SELECIONADO
+   ========================================================= */
+
+function escapeXML(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
 function downloadKML() {
-  if (!boundary || !boundary.geometry || !selectedMunicipality) return;
+  if (!boundary || !boundary.geometry || !selectedMunicipality) {
+    return;
+  }
 
-  const geometry = boundary.geometry;
-
-  const polygons =
-    geometry.type === "MultiPolygon"
-      ? geometry.coordinates
-      : [geometry.coordinates];
+  const polygons = getPolygons(boundary);
 
   const polygonKml = polygons.map((rings) => {
+    if (!rings.length) return "";
+
     const outer = rings[0]
       .map((p) => `${p[0]},${p[1]},0`)
       .join(" ");
@@ -772,11 +1191,19 @@ function downloadKML() {
       }</coordinates></LinearRing></innerBoundaryIs>`
     ).join("");
 
-    return `<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${outer}</coordinates></LinearRing></outerBoundaryIs>${holes}</Polygon>`;
+    return `
+      <Polygon>
+        <tessellate>1</tessellate>
+        <outerBoundaryIs>
+          <LinearRing><coordinates>${outer}</coordinates></LinearRing>
+        </outerBoundaryIs>
+        ${holes}
+      </Polygon>
+    `;
   }).join("");
 
-  const name = selectedMunicipality.name;
-  const code = selectedMunicipality.code;
+  const name = escapeXML(selectedMunicipality.name);
+  const code = escapeXML(selectedMunicipality.code);
 
   const kml = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
@@ -798,9 +1225,12 @@ function downloadKML() {
   const a = document.createElement("a");
 
   a.href = url;
+
   a.download =
     "limite_municipal_" +
-    name.toLocaleLowerCase("pt-BR").replace(/\s+/g, "_") +
+    selectedMunicipality.name
+      .toLocaleLowerCase("pt-BR")
+      .replace(/\s+/g, "_") +
     "_mt.kml";
 
   a.click();
@@ -808,7 +1238,10 @@ function downloadKML() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/* BOTÕES */
+/* =========================================================
+   BOTÕES E CAMPOS
+   ========================================================= */
+
 $("startBtn").addEventListener("click", startMonitoring);
 $("stopBtn").addEventListener("click", stopMonitoring);
 
@@ -831,7 +1264,9 @@ $("downloadKmlBtn").addEventListener("click", downloadKML);
 
 $("retryBoundaryBtn").addEventListener("click", async () => {
   $("retryBoundaryBtn").disabled = true;
+
   await fetchOfficialBoundaries();
+
   $("retryBoundaryBtn").disabled = false;
 });
 
@@ -844,7 +1279,10 @@ $("municipalitySearch").addEventListener("input", () => {
   populateMunicipalitySelect();
 });
 
-/* INICIALIZAÇÃO */
+/* =========================================================
+   INICIALIZAÇÃO
+   ========================================================= */
+
 (async function boot() {
   setConnection();
   initMap();
@@ -856,26 +1294,32 @@ $("municipalitySearch").addEventListener("input", () => {
   $("stopBtn").disabled = true;
   $("downloadKmlBtn").disabled = true;
 
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("./sw.js?v=5")
+  if (
+    "serviceWorker" in navigator &&
+    location.protocol.startsWith("http")
+  ) {
+    navigator.serviceWorker.register("./sw.js?v=6")
       .catch((error) => {
         console.warn("Falha ao registrar Service Worker:", error);
       });
   }
 
-  // Primeiro tenta a base já armazenada no aparelho.
   const cached = await readBoundaries().catch(() => null);
 
-  if (cached && Array.isArray(cached.municipalities)) {
+  if (
+    cached &&
+    Array.isArray(cached.municipalities) &&
+    cached.municipalities.length
+  ) {
     applyMunicipalityData(cached.municipalities);
 
     $("statusDetail").textContent =
       "Limites municipais carregados do armazenamento offline.";
 
-    // Se houver internet, consulta a base oficial novamente.
     if (navigator.onLine) {
       fetchOfficialBoundaries();
     }
+
   } else {
     await fetchOfficialBoundaries();
   }
