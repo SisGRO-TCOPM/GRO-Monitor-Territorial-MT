@@ -1,0 +1,164 @@
+
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#142d46">
+  <meta name="description" content="Monitoramento GPS dos limites territoriais dos municípios de Mato Grosso.">
+  <title>GRO Monitor Territorial MT</title>
+
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css?v=4">
+</head>
+
+<body>
+  <header class="top">
+    <div class="brand-mark">GRO</div>
+
+    <div class="brand-text">
+      <strong>MONITOR TERRITORIAL</strong>
+      <span>MATO GROSSO – 142 MUNICÍPIOS</span>
+    </div>
+
+    <span id="connection" class="connection">INICIANDO</span>
+  </header>
+
+  <main>
+    <section class="status-card" id="statusCard" aria-live="assertive">
+      <div class="status-line">
+        <span class="status-label">SITUAÇÃO TERRITORIAL</span>
+        <span id="gpsBadge" class="pill neutral">GPS DESLIGADO</span>
+      </div>
+
+      <div id="territoryStatus" class="territory-status">AGUARDANDO</div>
+
+      <div id="statusDetail" class="status-detail">
+        Selecione um município para começar.
+      </div>
+    </section>
+
+    <section class="municipality-card">
+      <div class="municipality-heading">
+        <strong>SELECIONAR MUNICÍPIO</strong>
+        <span>MT</span>
+      </div>
+
+      <label for="municipalitySearch">Pesquisar município</label>
+      <input
+        type="search"
+        id="municipalitySearch"
+        placeholder="Digite o nome do município..."
+        autocomplete="off"
+      >
+
+      <label for="municipalitySelect">Município para monitoramento</label>
+      <select id="municipalitySelect">
+        <option value="5103452">DENISE</option>
+      </select>
+
+      <button id="loadMunicipalityBtn" class="municipality-button">
+        CARREGAR MUNICÍPIO
+      </button>
+
+      <div id="municipalityInfo" class="municipality-info">
+        Município inicial: Denise-MT.
+      </div>
+    </section>
+
+    <section class="map-wrap">
+      <div id="map" aria-label="Mapa do município selecionado"></div>
+
+      <div class="map-legend">
+        <span><i class="legend-boundary"></i> Limite municipal</span>
+        <span><i class="legend-location"></i> Sua localização</span>
+      </div>
+    </section>
+
+    <section class="actions">
+      <button id="startBtn" class="primary">
+        INICIAR MONITORAMENTO
+      </button>
+
+      <button id="stopBtn" class="secondary" disabled>
+        ENCERRAR MONITORAMENTO
+      </button>
+
+      <div class="action-grid">
+        <button id="locateBtn" class="outline">
+          MINHA POSIÇÃO
+        </button>
+
+        <button id="downloadKmlBtn" class="outline" disabled>
+          BAIXAR LIMITE KML
+        </button>
+
+        <button id="retryBoundaryBtn" class="outline">
+          RECARREGAR LIMITE
+        </button>
+      </div>
+    </section>
+
+    <section class="info-grid">
+      <article class="info">
+        <span>PRECISÃO GPS</span>
+        <strong id="accuracy">—</strong>
+      </article>
+
+      <article class="info">
+        <span>ÚLTIMA ATUALIZAÇÃO</span>
+        <strong id="lastUpdate">—</strong>
+      </article>
+
+      <article class="info">
+        <span>COORDENADAS</span>
+        <strong id="coords">—</strong>
+      </article>
+
+      <article class="info">
+        <span>LIMITE MUNICIPAL</span>
+        <strong id="boundaryState">NÃO CARREGADO</strong>
+      </article>
+    </section>
+
+    <section class="notice">
+      <strong>Informações importantes</strong>
+
+      <p>
+        O aplicativo permite selecionar e monitorar os limites territoriais
+        dos municípios de Mato Grosso.
+      </p>
+
+      <p>
+        O GPS e a verificação territorial poderão funcionar offline depois
+        que os limites forem carregados e armazenados neste aparelho.
+        O mapa de ruas depende de conexão com a internet, salvo se os mapas
+        forem previamente armazenados.
+      </p>
+
+      <p>
+        Para maior precisão, mantenha a localização do aparelho ativada
+        e permita o acesso à localização neste site. O navegador pode
+        suspender o GPS quando a tela for bloqueada; mantenha a tela ativa
+        durante o monitoramento.
+      </p>
+
+      <p>
+        Os limites territoriais são referências cartográficas e não
+        substituem confirmação técnica ou jurídica de divisas.
+      </p>
+    </section>
+
+    <footer>
+      GRO Tools · Monitor Territorial MT · Desenvolvido para uso móvel
+    </footer>
+  </main>
+
+  <audio id="alertAudio" preload="none"></audio>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js?v=4"></script>
+</body>
+</html>

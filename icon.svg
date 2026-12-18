@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="100" fill="#142d46"/>
+<path d="M256 65 390 125v112c0 99-55 166-134 210-79-44-134-111-134-210V125z" fill="#176b4b"/>
+<path d="M256 112 345 151v86c0 69-35 119-89 154-54-35-89-85-89-154v-86z" fill="none" stroke="#fff" stroke-width="15"/>
+<text x="256" y="275" font-family="Arial,sans-serif" font-size="78" font-weight="900" text-anchor="middle" fill="#fff">GRO</text>
+</svg>

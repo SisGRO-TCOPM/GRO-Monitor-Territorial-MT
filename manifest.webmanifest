@@ -1,0 +1,20 @@
+
+{
+  "name": "GRO Monitor Territorial MT",
+  "short_name": "GRO Monitor MT",
+  "description": "Monitoramento GPS dos limites territoriais dos 142 municípios de Mato Grosso.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#eef2f6",
+  "theme_color": "#142d46",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

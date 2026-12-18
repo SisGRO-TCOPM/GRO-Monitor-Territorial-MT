@@ -1,0 +1,339 @@
+
+*{box-sizing:border-box}
+
+:root{
+  font-family:Arial,Helvetica,sans-serif;
+  color:#172536;
+  background:#eef2f6
+}
+
+body{margin:0;min-height:100vh}
+
+.top{
+  height:68px;
+  background:#142d46;
+  color:#fff;
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:10px 15px;
+  position:sticky;
+  top:0;
+  z-index:1000;
+  box-shadow:0 2px 8px #0002
+}
+
+.brand-mark{
+  width:42px;
+  height:42px;
+  border-radius:10px;
+  background:#1e9b70;
+  display:grid;
+  place-items:center;
+  font-weight:900;
+  font-size:16px
+}
+
+.brand-text{
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  flex:1
+}
+
+.brand-text strong{font-size:13px;letter-spacing:.5px}
+.brand-text span{font-size:11px;color:#c4d2df}
+
+.connection{
+  font-size:9px;
+  font-weight:800;
+  border:1px solid #688099;
+  border-radius:20px;
+  padding:6px 8px;
+  white-space:nowrap
+}
+
+main{
+  max-width:850px;
+  margin:0 auto;
+  padding:14px;
+  display:flex;
+  flex-direction:column;
+  gap:13px
+}
+
+.status-card{
+  background:#fff;
+  border-radius:15px;
+  padding:15px;
+  box-shadow:0 2px 10px #17253612;
+  border-left:5px solid #8293a4
+}
+
+.status-card.inside{border-left-color:#159568}
+.status-card.outside{
+  border-left-color:#d73535;
+  background:#fffafa
+}
+
+.status-line{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:8px
+}
+
+.status-label{
+  font-size:11px;
+  font-weight:800;
+  color:#526477;
+  letter-spacing:.5px
+}
+
+.pill{
+  border-radius:30px;
+  padding:6px 9px;
+  font-size:9px;
+  font-weight:800;
+  white-space:nowrap
+}
+
+.pill.neutral{background:#e8edf2;color:#536273}
+.pill.good{background:#d9f4e8;color:#08764f}
+.pill.bad{background:#ffe0e0;color:#a51e1e}
+
+.territory-status{
+  font-size:30px;
+  font-weight:900;
+  letter-spacing:.5px;
+  margin:12px 0 4px;
+  color:#526477
+}
+
+.inside .territory-status{color:#12845d}
+.outside .territory-status{color:#c62828}
+
+.status-detail{
+  font-size:12px;
+  color:#68798a;
+  line-height:1.4
+}
+
+/* SELEÇÃO DE MUNICÍPIO */
+
+.municipality-card{
+  background:#fff;
+  border-radius:15px;
+  padding:15px;
+  box-shadow:0 2px 10px #17253612;
+  display:flex;
+  flex-direction:column;
+  gap:9px
+}
+
+.municipality-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:3px
+}
+
+.municipality-heading strong{
+  font-size:11px;
+  color:#526477;
+  letter-spacing:.5px
+}
+
+.municipality-heading span{
+  background:#e4f2eb;
+  color:#176b4b;
+  border-radius:20px;
+  padding:5px 9px;
+  font-size:10px;
+  font-weight:900
+}
+
+.municipality-card label{
+  font-size:11px;
+  font-weight:800;
+  color:#526477;
+  margin-top:3px
+}
+
+.municipality-card input,
+.municipality-card select{
+  width:100%;
+  min-height:45px;
+  border:1px solid #cad4de;
+  border-radius:10px;
+  background:#fff;
+  color:#243b52;
+  padding:10px 12px;
+  font-size:13px;
+  outline:none
+}
+
+.municipality-card input:focus,
+.municipality-card select:focus{
+  border-color:#176b4b;
+  box-shadow:0 0 0 2px #176b4b20
+}
+
+.municipality-button{
+  background:#176b4b;
+  color:#fff;
+  min-height:46px;
+  margin-top:3px
+}
+
+.municipality-info{
+  font-size:10px;
+  color:#758394;
+  line-height:1.4
+}
+
+/* MAPA */
+
+.map-wrap{
+  background:#fff;
+  border-radius:15px;
+  overflow:hidden;
+  box-shadow:0 2px 10px #17253612
+}
+
+#map{
+  height:48vh;
+  min-height:300px;
+  max-height:560px;
+  background:#e5ebef
+}
+
+.map-legend{
+  display:flex;
+  gap:18px;
+  flex-wrap:wrap;
+  padding:10px 12px;
+  font-size:10px;
+  color:#536273
+}
+
+.map-legend span{
+  display:flex;
+  align-items:center;
+  gap:6px
+}
+
+.legend-boundary{
+  width:17px;
+  height:4px;
+  background:#e3a400;
+  display:inline-block
+}
+
+.legend-location{
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  background:#1976d2;
+  border:2px solid white;
+  box-shadow:0 0 0 1px #1976d2;
+  display:inline-block
+}
+
+/* BOTÕES */
+
+.actions{
+  display:flex;
+  flex-direction:column;
+  gap:9px
+}
+
+button{
+  border:0;
+  border-radius:11px;
+  min-height:48px;
+  padding:12px;
+  font-size:12px;
+  font-weight:800;
+  letter-spacing:.3px;
+  cursor:pointer
+}
+
+button:disabled{
+  opacity:.45;
+  cursor:not-allowed
+}
+
+.primary{background:#176b4b;color:#fff}
+.secondary{background:#263b50;color:#fff}
+
+.outline{
+  background:#fff;
+  border:1px solid #cad4de;
+  color:#243b52
+}
+
+.action-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:9px
+}
+
+/* INFORMAÇÕES */
+
+.info-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:9px
+}
+
+.info{
+  background:#fff;
+  border-radius:11px;
+  padding:12px;
+  min-width:0;
+  box-shadow:0 1px 6px #1725360c
+}
+
+.info span{
+  display:block;
+  color:#758394;
+  font-size:9px;
+  font-weight:800;
+  margin-bottom:7px
+}
+
+.info strong{
+  font-size:12px;
+  overflow-wrap:anywhere
+}
+
+/* AVISOS E RODAPÉ */
+
+.notice{
+  background:#fff;
+  border-radius:12px;
+  padding:14px;
+  font-size:11px;
+  color:#5e6e7e;
+  line-height:1.5
+}
+
+.notice strong{color:#263b50}
+.notice p{margin:7px 0 0}
+
+footer{
+  text-align:center;
+  color:#8592a0;
+  font-size:10px;
+  padding:8px 0 18px
+}
+
+.leaflet-container{font:12px Arial,sans-serif}
+
+@media(min-width:700px){
+  main{padding:22px}
+  .status-card{padding:20px}
+  .territory-status{font-size:36px}
+  .municipality-card{padding:20px}
+}
