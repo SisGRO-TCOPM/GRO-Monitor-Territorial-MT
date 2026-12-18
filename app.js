@@ -174,14 +174,12 @@ function groupMunicipalities(geojson) {
 
     const group = groups.get(code);
 
-    // O nome do município prevalece sobre o nome da área isolada.
     if (!isAreaIsolada(name)) {
       group.name = name;
     } else if (!group.name) {
       group.name = name.replace(/^ÁREA ISOLADA DE\s*/i, "");
     }
 
-    // Preserva todas as partes territoriais.
     for (const polygon of polygons) {
       if (Array.isArray(polygon) && polygon.length) {
         group.polygons.push(polygon);
@@ -362,7 +360,6 @@ function boundsOverlap(a, b) {
 
 /* =========================================================
    IDENTIFICAR MUNICÍPIOS VIZINHOS
-   Compartilhamento de vértices da base cartográfica.
    ========================================================= */
 
 function vertexKey(point) {
@@ -420,7 +417,6 @@ function findNeighborMunicipalities(selected) {
 
     const candidateBounds = getFeatureBounds(municipality.feature);
 
-    // Primeiro filtro: caixas geográficas.
     if (!boundsOverlap(selectedBounds, candidateBounds)) {
       continue;
     }
@@ -456,7 +452,6 @@ function getLabelPosition(feature) {
 
   if (!rings.length) return null;
 
-  // Usa o maior polígono para posicionar o nome.
   let largestRing = rings[0];
   let largestLength = 0;
 
@@ -745,7 +740,6 @@ function applyMunicipalityData(municipalities) {
     );
   }
 
-  // Reconstrói o índice de vizinhança com a nova base.
   vertexIndex = null;
 
   populateMunicipalitySelect();
@@ -937,20 +931,22 @@ function updateStatus(inside, accuracy) {
 }
 
 /* =========================================================
-   ALERTA SONORO E VIBRAÇÃO
+   ALERTA SONORO, VIBRAÇÃO E AVISO FALADO
    ========================================================= */
 
-function triggerAlert() {
+function triggerAlert(inside) {
   const now = Date.now();
 
   if (now < alertLockUntil) return;
 
   alertLockUntil = now + 8000;
 
+  // Vibração original
   if (navigator.vibrate) {
     navigator.vibrate([500, 180, 500, 180, 800]);
   }
 
+  // Alerta sonoro original
   try {
     const AudioContext =
       window.AudioContext || window.webkitAudioContext;
@@ -958,25 +954,59 @@ function triggerAlert() {
     if (AudioContext) {
       const ctx = new AudioContext();
 
-      [0, 0.35, 0.7].forEach((delay) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+      const playSound = () => {
+        [0, 0.35, 0.7].forEach((delay) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
 
-        osc.type = "square";
-        osc.frequency.value = 880;
-        gain.gain.value = 0.16;
+          osc.type = "square";
+          osc.frequency.value = 880;
+          gain.gain.value = 0.16;
 
-        osc.connect(gain);
-        gain.connect(ctx.destination);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
 
-        osc.start(ctx.currentTime + delay);
-        osc.stop(ctx.currentTime + delay + 0.2);
-      });
+          osc.start(ctx.currentTime + delay);
+          osc.stop(ctx.currentTime + delay + 0.2);
+        });
 
-      setTimeout(() => ctx.close(), 1500);
+        setTimeout(() => ctx.close(), 1500);
+      };
+
+      if (ctx.state === "suspended") {
+        ctx.resume().then(playSound).catch((error) => {
+          console.warn("Não foi possível ativar o áudio:", error);
+        });
+      } else {
+        playSound();
+      }
     }
   } catch (error) {
     console.warn("Áudio indisponível:", error);
+  }
+
+  // Aviso falado em português brasileiro
+  try {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+
+      const mensagem = inside
+        ? "Atenção! Você retornou ao limite do município."
+        : "Atenção! Você está fora do limite do município selecionado.";
+
+      const fala = new SpeechSynthesisUtterance(mensagem);
+
+      fala.lang = "pt-BR";
+      fala.rate = 0.95;
+      fala.pitch = 1;
+      fala.volume = 1;
+
+      window.speechSynthesis.speak(fala);
+    } else {
+      console.warn("Este navegador não oferece síntese de voz.");
+    }
+  } catch (error) {
+    console.warn("Aviso falado indisponível:", error);
   }
 }
 
@@ -1068,7 +1098,7 @@ function onPosition(position) {
     (lastInside === null && !inside) ||
     (lastInside !== null && lastInside !== inside)
   ) {
-    triggerAlert();
+    triggerAlert(inside);
   }
 
   lastInside = inside;
