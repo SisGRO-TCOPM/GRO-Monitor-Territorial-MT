@@ -1,5 +1,6 @@
+/* GRO Monitor Territorial MT - Service Worker */
 
-const CACHE_NAME = "gro-monitor-denise-v4";
+const CACHE_NAME = "gro-monitor-mt-v5";
 
 const APP_FILES = [
   "./",
@@ -7,18 +8,28 @@ const APP_FILES = [
   "./style.css",
   "./app.js",
   "./manifest.webmanifest",
-  "./icon.svg",
-  "./denise_limite.geojson"
+  "./icon.svg"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
 
-    // Arquivos essenciais, incluindo o limite municipal de Denise.
-    await cache.addAll(APP_FILES);
+    // Armazena os arquivos individualmente para evitar
+    // que uma falha em um arquivo impeça os demais.
+    for (const file of APP_FILES) {
+      try {
+        const response = await fetch(file, { cache: "no-cache" });
 
-    // Tenta deixar a biblioteca Leaflet disponível também offline.
+        if (response.ok) {
+          await cache.put(file, response);
+        }
+      } catch (error) {
+        console.warn("Não foi possível armazenar:", file, error);
+      }
+    }
+
+    // Armazena a biblioteca Leaflet para uso offline.
     const external = [
       "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
       "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -27,11 +38,12 @@ self.addEventListener("install", (event) => {
     for (const url of external) {
       try {
         const response = await fetch(url);
+
         if (response.ok) {
           await cache.put(url, response);
         }
-      } catch (e) {
-        console.warn("Leaflet não foi armazenado:", e);
+      } catch (error) {
+        console.warn("Leaflet não foi armazenado:", error);
       }
     }
 
@@ -45,8 +57,11 @@ self.addEventListener("activate", (event) => {
 
     await Promise.all(
       keys
-        .filter(key => key.startsWith("gro-monitor-denise-") && key !== CACHE_NAME)
-        .map(key => caches.delete(key))
+        .filter((key) =>
+          key.startsWith("gro-monitor-") &&
+          key !== CACHE_NAME
+        )
+        .map((key) => caches.delete(key))
     );
 
     await self.clients.claim();
@@ -65,7 +80,8 @@ self.addEventListener("fetch", (event) => {
     url.hostname === "unpkg.com"
   ) {
     event.respondWith((async () => {
-      const cached = await caches.match(request);
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request);
 
       if (cached) return cached;
 
@@ -73,8 +89,7 @@ self.addEventListener("fetch", (event) => {
         const response = await fetch(request);
 
         if (response.ok) {
-          const cache = await caches.open(CACHE_NAME);
-          cache.put(request, response.clone()).catch(() => {});
+          await cache.put(request, response.clone());
         }
 
         return response;
